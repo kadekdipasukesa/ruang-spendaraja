@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, Clock, ShieldCheck, Sparkles, Settings, Play, CheckCircle2 } from 'lucide-react';
+import { Users, Clock, ShieldCheck, Sparkles, Settings, Play, CheckCircle2, BookOpen } from 'lucide-react';
 
 // Helper inisial nama
 function getInitials(name = '') {
@@ -17,6 +17,10 @@ export default function TugasUlanganWaitingRoom({
   isAdmin = false,
   onOpenAdminPanel,
   onStartByAdmin,
+  hasSubmission = false,
+  submissionData = null,
+  isReviewLocked = false,
+  onOpenReview,
 }) {
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-6 font-sans relative overflow-hidden">
@@ -167,6 +171,28 @@ export default function TugasUlanganWaitingRoom({
           <span className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" />
           <span>Menunggu aba-aba Guru Pengawas...</span>
         </div>
+
+        {/* KARTU LIHAT PEMBAHASAN JIKA SUDAH MENGERJAKAN & SUDAH DIBUKA */}
+        {hasSubmission && !isReviewLocked && (
+          <div className="p-3.5 bg-gradient-to-r from-emerald-950/70 to-teal-950/70 border border-emerald-500/50 rounded-2xl flex items-center justify-between gap-3 text-left shadow-lg shadow-emerald-950/30">
+            <div>
+              <p className="text-xs font-black text-emerald-400 flex items-center gap-1.5">
+                <BookOpen size={14} /> Pembahasan Soal Telah Dibuka!
+              </p>
+              <p className="text-[11px] text-slate-300">
+                Nilai Kamu: <strong>{submissionData?.skor ?? 0}/100</strong>. Kamu dapat meninjau kunci jawaban resmi.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenReview}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition cursor-pointer shrink-0 shadow-md shadow-emerald-700/20 active:scale-95 flex items-center gap-1.5"
+            >
+              <BookOpen size={13} />
+              <span>Lihat Jawaban</span>
+            </button>
+          </div>
+        )}
 
         {/* Tombol Aksi Khusus Admin */}
         {isAdmin && (

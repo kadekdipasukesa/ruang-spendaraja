@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { KeyRound, Play, ShieldAlert, Sparkles, User, Settings } from 'lucide-react';
+import { KeyRound, Play, ShieldAlert, Sparkles, User, Settings, BookOpen, Lock, CheckCircle2, Award } from 'lucide-react';
 
 export default function TugasUlanganPinInput({
   value,
@@ -10,6 +10,10 @@ export default function TugasUlanganPinInput({
   siswa,
   isAdmin = false,
   onOpenAdminPanel,
+  hasSubmission = false,
+  submissionData = null,
+  isReviewLocked = false,
+  onOpenReview,
 }) {
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -62,6 +66,57 @@ export default function TugasUlanganPinInput({
           </div>
         )}
 
+        {/* KARTU REVIEW & PEMBAHASAN RESMI (JIKA SUDAH MENGERJAKAN TUGAS 7) */}
+        {hasSubmission && (
+          <div className="mb-5 relative z-10">
+            {!isReviewLocked ? (
+              <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-teal-950/70 border border-emerald-500/50 rounded-2xl p-4 shadow-xl shadow-emerald-950/30 text-left space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                      Pembahasan Ujian Dibuka
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono font-black px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Skor: {submissionData?.skor ?? 0} / 100
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Kamu sudah menyelesaikan ulangan ini. Kunci jawaban dan pembahasan resmi dari guru sudah dapat dipelajari.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={onOpenReview}
+                  className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-98 text-white font-black py-3 rounded-xl transition shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 text-xs sm:text-sm cursor-pointer"
+                >
+                  <BookOpen size={16} />
+                  <span>LIHAT PEMBAHASAN &amp; KUNCI JAWABAN</span>
+                </button>
+              </div>
+            ) : (
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-3.5 text-left flex items-start gap-3 text-xs text-slate-400">
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-amber-400 shrink-0 mt-0.5">
+                  <Lock size={15} />
+                </div>
+                <div className="space-y-1">
+                  <p className="font-bold text-slate-300 flex items-center gap-2">
+                    <span>Pembahasan Masih Terkunci</span>
+                    <span className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">
+                      Skor Kamu: {submissionData?.skor ?? 0}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Kunci jawaban dan pembahasan soal akan dibuka serentak oleh Guru Pengawas setelah seluruh sesi ulangan selesai.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Form Input PIN */}
         <form onSubmit={handleSubmit} className="relative z-10 space-y-4">
           <div>
@@ -73,7 +128,7 @@ export default function TugasUlanganPinInput({
               maxLength={8}
               value={value}
               onChange={(e) => onChange(e.target.value.toUpperCase().replace(/\s/g, ''))}
-              placeholder="CONTOH: 7CUEO"
+              placeholder="MASUKKAN PIN"
               className="w-full bg-slate-950/80 border-2 border-slate-700 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 rounded-2xl px-4 py-3.5 text-center text-2xl sm:text-3xl font-mono font-black text-blue-400 placeholder:text-slate-600 tracking-[0.3em] outline-none transition-all shadow-inner uppercase"
               autoFocus
             />

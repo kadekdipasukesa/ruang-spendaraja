@@ -17,7 +17,15 @@ import {
   Shield,
   RotateCcw,
   Award,
+  BookOpen,
+  Lock,
+  Unlock,
 } from 'lucide-react';
+import {
+  getReviewControlStatus,
+  setReviewControlStatus,
+  subscribeReviewControlStatus,
+} from '../../../../../services/tugas7ReviewService';
 
 export default function AdminRoomControlCard({
   currentSesi,
@@ -86,6 +94,38 @@ export default function AdminRoomControlCard({
       ijinkan_perbaikan: Boolean(ijinkanPerbaikan),
       kunci_saat_waktu_habis: Boolean(kunciSaatWaktuHabis),
     });
+  };
+
+  // State saklar game_controls tugas_7_review
+  const [reviewLocked, setReviewLocked] = useState(false);
+  const [reviewClassScope, setReviewClassScope] = useState('ALL');
+  const [reviewLoading, setReviewLoading] = useState(false);
+
+  useEffect(() => {
+    getReviewControlStatus(reviewClassScope).then((res) => {
+      setReviewLocked(res.isLocked);
+    });
+
+    const unsubscribe = subscribeReviewControlStatus(({ isLocked, className }) => {
+      if (className === reviewClassScope || className === 'ALL') {
+        setReviewLocked(isLocked);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [reviewClassScope]);
+
+  const handleToggleReviewLock = async () => {
+    setReviewLoading(true);
+    try {
+      const nextLocked = !reviewLocked;
+      await setReviewControlStatus(reviewClassScope, nextLocked);
+      setReviewLocked(nextLocked);
+    } catch (e) {
+      alert('Gagal mengubah status kunci pembahasan: ' + e.message);
+    } finally {
+      setReviewLoading(false);
+    }
   };
 
   // State sisa waktu realtime room
@@ -546,6 +586,88 @@ export default function AdminRoomControlCard({
             </div>
           </div>
         )}
+      </div>
+
+      {/* 5. Saklar Kontrol Pembahasan Soal Siswa (game_controls: tugas_7_review) */}
+      <div className="col-span-1 md:col-span-3 bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className={`p-2 rounded-xl border ${
+              !reviewLocked
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+            }`}>
+              <BookOpen size={18} />
+            </div>
+            <div>
+              <h4 className="font-black text-sm text-white flex items-center gap-2">
+                <span>Kontrol Akses Kunci Jawaban &amp; Pembahasan</span>
+                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                  !reviewLocked
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                }`}>
+                  {!reviewLocked ? '🔓 Pembahasan DIBUKA' : '🔒 Pembahasan DIKUNCI'}
+                </span>
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                Pengaturan saklar tabel <code className="text-amber-300 font-mono">game_controls</code> (game_id: <span className="font-mono text-blue-300">tugas_7_review</span>). Saat dibuka, siswa dapat melihat seluruh kunci jawaban dan pembahasan.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={reviewClassScope}
+              onChange={(e) => setReviewClassScope(e.target.value)}
+              className="bg-slate-950 border border-slate-700 text-slate-300 text-xs rounded-xl px-2.5 py-2 outline-none font-bold"
+            >
+              <option value="ALL">Semua Kelas (ALL)</option>
+              <option value="7.1">Kelas 7.1</option>
+              <option value="7.2">Kelas 7.2</option>
+              <option value="7.3">Kelas 7.3</option>
+              <option value="7.4">Kelas 7.4</option>
+              <option value="7.5">Kelas 7.5</option>
+              <option value="7.6">Kelas 7.6</option>
+              <option value="7.7">Kelas 7.7</option>
+              <option value="7.8">Kelas 7.8</option>
+              <option value="7.9">Kelas 7.9</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={handleToggleReviewLock}
+              disabled={reviewLoading}
+              className={`px-4 py-2 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-md disabled:opacity-50 active:scale-95 ${
+                !reviewLocked
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
+              }`}
+            >
+              {!reviewLocked ? (
+                <>
+                  <Lock size={14} />
+                  <span>Kunci Pembahasan Sekarang</span>
+                </>
+              ) : (
+                <>
+                  <Unlock size={14} />
+                  <span>Buka Pembahasan untuk Siswa</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="text-[11px] text-slate-400 bg-slate-950 p-3 rounded-2xl border border-slate-800 flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping shrink-0" />
+          <span>
+            Status saat ini: {reviewClassScope === 'ALL' ? 'Semua Kelas' : `Kelas ${reviewClassScope}`}{' '}
+            <strong className={!reviewLocked ? 'text-emerald-400' : 'text-rose-400'}>
+              {!reviewLocked ? 'DAPAT melihat pembahasan di halaman Tugas 7' : 'TIDAK DAPAT melihat pembahasan (masih ditutup)'}
+            </strong>.
+          </span>
+        </div>
       </div>
 
     </div>

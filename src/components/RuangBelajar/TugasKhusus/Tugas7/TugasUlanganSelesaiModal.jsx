@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Trophy, CheckCircle2, XCircle, AlertCircle, ArrowRight, Sparkles, X, Edit3, RotateCcw, AlertTriangle, Clock } from 'lucide-react';
+import { Trophy, CheckCircle2, XCircle, AlertCircle, ArrowRight, Sparkles, X, Edit3, RotateCcw, AlertTriangle, Clock, BookOpen } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function TugasUlanganSelesaiModal({
@@ -19,6 +19,8 @@ export default function TugasUlanganSelesaiModal({
   allowRevision = true,
   onClose,
   onPerbaikiJawaban,
+  isReviewLocked = false,
+  onOpenReview,
 }) {
   const navigate = useNavigate();
   if (!isOpen) return null;
@@ -169,6 +171,17 @@ export default function TugasUlanganSelesaiModal({
             <span>KEMBALI KE RUANG BELAJAR</span>
             <ArrowRight size={16} />
           </button>
+
+          {!isReviewLocked && onOpenReview && (
+            <button
+              type="button"
+              onClick={onOpenReview}
+              className="w-full mt-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-98 text-white font-black py-3.5 px-4 rounded-2xl transition border border-emerald-500/50 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm shadow-lg shadow-emerald-700/20"
+            >
+              <BookOpen size={16} />
+              <span>Lihat Kunci Jawaban &amp; Pembahasan</span>
+            </button>
+          )}
 
           {canPerbaiki && (
             <button

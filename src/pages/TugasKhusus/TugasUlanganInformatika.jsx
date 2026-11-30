@@ -29,9 +29,15 @@ import TugasUlanganNavGrid from '../../components/RuangBelajar/TugasKhusus/Tugas
 import TugasUlanganAsistenPanel from '../../components/RuangBelajar/TugasKhusus/Tugas7/TugasUlanganAsistenPanel';
 import TugasUlanganPauseDialog from '../../components/RuangBelajar/TugasKhusus/Tugas7/TugasUlanganPauseDialog';
 import TugasUlanganSelesaiModal from '../../components/RuangBelajar/TugasKhusus/Tugas7/TugasUlanganSelesaiModal';
+import TugasUlanganReviewModal from '../../components/RuangBelajar/TugasKhusus/Tugas7/TugasUlanganReviewModal';
 import ModalKonfirmasiKirim from '../../components/RuangBelajar/TugasKhusus/Tugas7/ModalKonfirmasiKirim';
 import ModalPromptFullscreen from '../../components/RuangBelajar/TugasKhusus/Tugas7/ModalPromptFullscreen';
 import AdminPanelUlanganTugas7 from '../../components/RuangBelajar/TugasKhusus/Tugas7/Admin/AdminPanelUlanganTugas7';
+import {
+  getReviewControlStatus,
+  subscribeReviewControlStatus,
+  getStudentTugas7Submission,
+} from '../../services/tugas7ReviewService';
 
 // ID Tugas 7 di tabel tugas_master
 const TUGAS_7_ID = '3f888fcc-c4fd-4d48-b159-ec5bae4e03db';
@@ -44,6 +50,11 @@ export default function TugasUlanganInformatika() {
   // --- 1. STATE IDENTITAS & AUTENTIKASI ---
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+
+  // --- 1B. STATE REVIEW JAWABAN (GAME_CONTROLS TUGAS_7_REVIEW) ---
+  const [isReviewLocked, setIsReviewLocked] = useState(false);
+  const [submissionData, setSubmissionData] = useState(null);
+  const [showReviewModal, setShowReviewModal] = useState(false);
 
   // --- 2. STATE SESI & REALTIME ---
   const [sesi, setSesi] = useState(null);
@@ -141,21 +152,42 @@ export default function TugasUlanganInformatika() {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
-      .then(({ data }) => {
-        if (data && data.pin_ujian) {
-          setPinInput(data.pin_ujian);
-        }
+      .then(() => {
+        // PIN tidak diisi otomatis agar siswa memasukkan secara mandiri sesuai instruksi
       })
       .catch((err) => console.warn('Cek sesi aktif:', err));
   }, [navigate]);
+
+  // --- AUTO FETCH STATUS REVIEW DARI GAME_CONTROLS & RIWAYAT PENGUMPULAN SISWA ---
+  useEffect(() => {
+    if (!user?.id) return;
+
+    // 1. Ambil status saklar game_controls tugas_7_review untuk kelas siswa / ALL
+    getReviewControlStatus(user.Kelas).then((res) => {
+      setIsReviewLocked(res.isLocked);
+    });
+
+    // 2. Ambil riwayat pengumpulan tugas 7 siswa jika sudah pernah submit (termasuk dari ujian_jawaban)
+    getStudentTugas7Submission(user.id).then((sub) => {
+      if (sub) {
+        setSubmissionData(sub);
+      }
+    });
+
+    // 3. Realtime listener perubahan status saklar game_controls tugas_7_review
+    const unsubscribe = subscribeReviewControlStatus(({ isLocked, className }) => {
+      if (className === 'ALL' || className === user.Kelas) {
+        setIsReviewLocked(isLocked);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [user?.id, user?.Kelas]);
 
   // Handler saat admin memperbarui / membuat token sesi baru di Admin Panel
   const handleSesiUpdatedByAdmin = (updatedSesi) => {
     if (updatedSesi) {
       setSesi(updatedSesi);
-      if (updatedSesi.pin_ujian) {
-        setPinInput(updatedSesi.pin_ujian);
-      }
     }
   };
 
@@ -891,6 +923,16 @@ export default function TugasUlanganInformatika() {
 
       setHasilSelesai(hasil);
       hasilSelesaiRef.current = hasil;
+      setSubmissionData({
+        hasSubmitted: true,
+        skor: finalSkor,
+        persentase: finalPersentase,
+        attemptCount: currentAttempt,
+        submittedAt: new Date().toISOString(),
+        jawabanSiswa: answersToGrade,
+        raguSiswa,
+        detailJawaban: payloadV2,
+      });
       setShowSelesaiModal(true);
     } catch (err) {
       console.error('Gagal mengirim jawaban:', err);
@@ -975,12 +1017,25 @@ export default function TugasUlanganInformatika() {
           siswa={user}
           isAdmin={isAdmin}
           onOpenAdminPanel={() => setShowAdminPanel(true)}
+          hasSubmission={Boolean(submissionData?.hasSubmitted)}
+          submissionData={submissionData}
+          isReviewLocked={isReviewLocked}
+          onOpenReview={() => setShowReviewModal(true)}
         />
         {showAdminPanel && (
           <AdminPanelUlanganTugas7
             sesi={sesi}
             onClose={() => setShowAdminPanel(false)}
             onRefreshSesi={handleSesiUpdatedByAdmin}
+          />
+        )}
+        {showReviewModal && (
+          <TugasUlanganReviewModal
+            isOpen={showReviewModal}
+            onClose={() => setShowReviewModal(false)}
+            siswa={user}
+            submissionData={submissionData}
+            jawabanSiswa={submissionData?.jawabanSiswa || jawabanSiswa}
           />
         )}
       </>
@@ -1011,12 +1066,25 @@ export default function TugasUlanganInformatika() {
               console.error('Gagal start ulangan oleh admin:', e);
             }
           }}
+          hasSubmission={Boolean(submissionData?.hasSubmitted)}
+          submissionData={submissionData}
+          isReviewLocked={isReviewLocked}
+          onOpenReview={() => setShowReviewModal(true)}
         />
         {showAdminPanel && (
           <AdminPanelUlanganTugas7
             sesi={sesi}
             onClose={() => setShowAdminPanel(false)}
             onRefreshSesi={handleSesiUpdatedByAdmin}
+          />
+        )}
+        {showReviewModal && (
+          <TugasUlanganReviewModal
+            isOpen={showReviewModal}
+            onClose={() => setShowReviewModal(false)}
+            siswa={user}
+            submissionData={submissionData}
+            jawabanSiswa={submissionData?.jawabanSiswa || jawabanSiswa}
           />
         )}
       </>
@@ -1157,6 +1225,19 @@ export default function TugasUlanganInformatika() {
           allowRevision={roomConfig.ijinkan_perbaikan && (!isTimeUp || !roomConfig.kunci_saat_waktu_habis)}
           onClose={handlePerbaikiJawaban}
           onPerbaikiJawaban={handlePerbaikiJawaban}
+          isReviewLocked={isReviewLocked}
+          onOpenReview={() => setShowReviewModal(true)}
+        />
+      )}
+
+      {/* Modal Review & Pembahasan Jawaban Resmi */}
+      {showReviewModal && (
+        <TugasUlanganReviewModal
+          isOpen={showReviewModal}
+          onClose={() => setShowReviewModal(false)}
+          siswa={user}
+          submissionData={submissionData}
+          jawabanSiswa={submissionData?.jawabanSiswa || jawabanSiswa}
         />
       )}
 
