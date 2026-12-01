@@ -80,6 +80,17 @@ export const useInputNilai = () => {
         setSuggestions([]);
     }, []);
 
+    // Dengarkan event pemilihan siswa dari tabel StatusPenilaianKelas
+    useEffect(() => {
+        const handleExternalSelect = (e) => {
+            if (e?.detail) {
+                selectSiswa(e.detail);
+            }
+        };
+        window.addEventListener('sas-select-student', handleExternalSelect);
+        return () => window.removeEventListener('sas-select-student', handleExternalSelect);
+    }, [selectSiswa]);
+
     // Fungsi reset manual jika guru ingin membersihkan form dari awal
     const resetFormLjk = useCallback(() => {
         setSelectedSiswa(null);
@@ -314,6 +325,7 @@ export const useInputNilai = () => {
 
         setLoading(false);
         if (error) return { success: false, message: error.message };
+        window.dispatchEvent(new CustomEvent('sas-nilai-updated'));
         return { success: true, message: `Data SAS 2026 untuk ${selectedSiswa.NAMA} (Nilai: ${skorCalc.nilai}) berhasil disimpan!` };
     };
 

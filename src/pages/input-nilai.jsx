@@ -1,9 +1,19 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import FormInputManual from '../components/SAS/FormInputManual';
+import StatusPenilaianKelas from '../components/SAS/StatusPenilaianKelas';
 
 export default function InputNilaiPage() {
+  const formRef = useRef(null);
+
+  const handleSelectStudent = (siswa) => {
+    window.dispatchEvent(new CustomEvent('sas-select-student', { detail: siswa }));
+    if (formRef.current) {
+      formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 pt-32 pb-20 px-4 font-sans">
       <div className="max-w-5xl mx-auto">
@@ -19,8 +29,16 @@ export default function InputNilaiPage() {
           </p>
         </div>
 
-        {/* Memanggil Form Input Manual dengan Pencarian Dinamis */}
-        <FormInputManual />
+        {/* Panel Status Progres Penilaian Kelas 7.1 - 7.11 (Show / Hide & Preview Nilai) */}
+        <StatusPenilaianKelas
+          mapel="Informatika"
+          onSelectStudentForGrading={handleSelectStudent}
+        />
+
+        {/* Memanggil Form Input Manual & Scanner AI dengan Pencarian Dinamis */}
+        <div ref={formRef}>
+          <FormInputManual />
+        </div>
       </div>
     </div>
   );

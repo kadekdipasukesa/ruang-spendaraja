@@ -205,7 +205,8 @@ FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
  * Validasi & sanitasi skor esai hasil AI agar konsisten dengan transkrip tulisan tangan
  * dan bebas dari bias nilai 10 untuk jawaban kosong atau parsial.
  */
-export function sanitizeLjkResult(parsed, mode = 'lengkap') {
+export function sanitizeLjkResult(rawParsed, mode = 'lengkap') {
+  let parsed = Array.isArray(rawParsed) ? rawParsed[0] : rawParsed;
   if (!parsed || typeof parsed !== 'object') return parsed;
 
   const jawabanEssay = parsed.jawaban_essay || {};
@@ -266,4 +267,150 @@ export function sanitizeLjkResult(parsed, mode = 'lengkap') {
   }
 
   return parsed;
+}
+
+// Daftar model Vision Gemini yang terverifikasi aktif & cepat (diurutkan dari yang tercepat ~9s)
+export const GEMINI_LJK_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+  'gemini-3.5-flash',
+  'gemini-3.7-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-latest'
+];
+
+// Cooldown sementara per model (429 -> 5 mnt, 503 -> 1 mnt, 404 -> 24 jam)
+const modelCooldownUntil = new Map();
+
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`Timeout (${ms / 1000}s) pada model ${label}`)), ms);
+    promise.then(
+      (val) => { clearTimeout(id); resolve(val); },
+      (err) => { clearTimeout(id); reject(err); }
+    );
+  });
+}
+
+function isValidLjkJson(text) {
+  try {
+    const raw = JSON.parse(text);
+    const obj = Array.isArray(raw) ? raw[0] : raw;
+    return Boolean(obj && typeof obj === 'object' && (obj.jawaban_pilihan_ganda || obj.jawaban_essay || obj.identitas));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Eksekusi pemindaian LJK dengan fallback multi-model aktif & penanganan kuota otomatis.
+ */
+export async function generateLjkWithFallback({ ai, imageBase64, mimeType, promptText, customModel, logger = console }) {
+  const candidates = Array.from(
+    new Set([customModel, ...GEMINI_LJK_MODELS].filter(Boolean))
+  );
+
+  const now = Date.now();
+  const activeCandidates = candidates.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  const runOrder = activeCandidates.length > 0 ? activeCandidates : candidates;
+
+  let responseText = null;
+  let usedModel = null;
+  const failures = [];
+
+  for (const modelName of runOrder) {
+    const contents = [
+      {
+        role: 'user',
+        parts: [
+          {
+            inlineData: {
+              mimeType: mimeType || 'image/jpeg',
+              data: imageBase64,
+            },
+          },
+          { text: promptText },
+        ],
+      },
+    ];
+
+    try {
+      logger.log(`⏳ [LJK] Mencoba model: ${modelName}...`);
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: modelName,
+          contents,
+          config: {
+            responseMimeType: 'application/json',
+            temperature: 0.1,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        }),
+        22000,
+        modelName
+      );
+
+      if (response?.text && isValidLjkJson(response.text)) {
+        responseText = response.text;
+        usedModel = modelName;
+        break;
+      } else if (response?.text) {
+        logger.warn(`⚠️ [LJK] Model ${modelName} menghasilkan JSON tidak standar, pindah ke cadangan...`);
+        failures.push({ model: modelName, message: 'Format JSON hasil ekstraksi tidak lengkap' });
+      }
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+
+      // Jika model tidak mendukung thinkingConfig, coba ulang tanpa thinkingConfig
+      if (msg.includes('thinking') || msg.includes('thinkingBudget')) {
+        try {
+          const retryRes = await withTimeout(
+            ai.models.generateContent({
+              model: modelName,
+              contents,
+              config: {
+                responseMimeType: 'application/json',
+                temperature: 0.1,
+              },
+            }),
+            22000,
+            modelName
+          );
+          if (retryRes?.text && isValidLjkJson(retryRes.text)) {
+            responseText = retryRes.text;
+            usedModel = modelName;
+            break;
+          }
+        } catch (retryErr) {
+          failures.push({ model: modelName, message: String(retryErr?.message || retryErr) });
+          continue;
+        }
+      }
+
+      // Cooldown cerdas agar scan berikutnya tidak buang waktu di model bermasalah
+      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Quota exceeded')) {
+        modelCooldownUntil.set(modelName, Date.now() + 5 * 60 * 1000);
+      } else if (msg.includes('503') || msg.includes('UNAVAILABLE')) {
+        modelCooldownUntil.set(modelName, Date.now() + 60 * 1000);
+      } else if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+        modelCooldownUntil.set(modelName, Date.now() + 24 * 60 * 60 * 1000);
+      }
+
+      logger.warn(`⚠️ [LJK] Model ${modelName} gagal: ${msg.slice(0, 140)}...`);
+      failures.push({ model: modelName, message: msg });
+    }
+  }
+
+  if (!responseText) {
+    const allQuota = failures.length > 0 && failures.every((f) => f.message.includes('429') || f.message.includes('RESOURCE_EXHAUSTED'));
+    if (allQuota) {
+      throw new Error('Kuota harian seluruh model Gemini API sedang habis (429). Silakan tunggu beberapa saat atau periksa API Key Gemini di .env.');
+    }
+    const firstNon404 = failures.find((f) => !f.message.includes('404') && !f.message.includes('NOT_FOUND'));
+    throw new Error(firstNon404?.message || failures[0]?.message || 'Semua model Gemini Vision gagal merespons.');
+  }
+
+  return { responseText, usedModel };
 }

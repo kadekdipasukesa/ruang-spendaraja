@@ -24,7 +24,7 @@ cloudinary.config({
 // Konfigurasi Supabase Server-Side untuk Memori & Chat Teman Belajar AI
 import { createClient } from "@supabase/supabase-js";
 import { findRelevantKnowledge } from "./src/data/aiKnowledgeBank.js";
-import { buildLjkPrompt, sanitizeLjkResult } from "./api/_ljkPrompt.js";
+import { buildLjkPrompt, sanitizeLjkResult, generateLjkWithFallback } from "./api/_ljkPrompt.js";
 const supabaseUrl = process.env.VITE_SUPABASE_URL || "https://qatnbjebroskmswrjvex.supabase.co";
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhdG5iamVicm9za21zd3JqdmV4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MDMyMDMsImV4cCI6MjA4NTA3OTIwM30.rRvcpptkY8kAvIwF8E2cQOLqR6AjJQtq8t2cqZRwQqM";
 const supabaseServer = createClient(supabaseUrl, supabaseAnonKey);
@@ -139,58 +139,16 @@ async function startServer() {
       console.log(`=== 🔍 [SERVER] Memulai analisis LJK dengan Gemini (Ukuran payload: ~${Math.round(imageBase64.length / 1024)} KB) ===`);
       const startTime = Date.now();
 
-      const candidateModels = [
-        process.env.GEMINI_VISION_MODEL || "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-1.5-flash"
-      ];
+      const { responseText, usedModel } = await generateLjkWithFallback({
+        ai,
+        imageBase64,
+        mimeType,
+        promptText,
+        customModel: process.env.GEMINI_VISION_MODEL,
+        logger: console,
+      });
 
-      let responseText: string | null = null;
-      let lastErr: any = null;
-
-      for (const modelName of candidateModels) {
-        try {
-          console.log(`⏳ [SERVER] Mencoba model: ${modelName}...`);
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: mimeType || "image/jpeg",
-                      data: imageBase64,
-                    },
-                  },
-                  {
-                    text: promptText,
-                  },
-                ],
-              },
-            ],
-            config: {
-              responseMimeType: "application/json",
-              temperature: 0.1,
-              thinkingConfig: { thinkingBudget: 0 }, // ⚡ Matikan internal thinking agar respons instan 4-5 detik!
-            },
-          });
-
-          if (response?.text) {
-            responseText = response.text;
-            console.log(`⚡ [SERVER] Ekstraksi sukses dengan ${modelName} dalam ${(Date.now() - startTime) / 1000}s`);
-            break;
-          }
-        } catch (err: any) {
-          console.warn(`⚠️ [SERVER] Model ${modelName} gagal: ${err.message}. Mencoba model cadangan...`);
-          lastErr = err;
-        }
-      }
-
-      if (!responseText) {
-        throw new Error(lastErr?.message || "Semua model Gemini Vision gagal merespons.");
-      }
-
+      console.log(`⚡ [SERVER] Ekstraksi sukses dengan ${usedModel} dalam ${(Date.now() - startTime) / 1000}s`);
       const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
       res.json(parsed);
     } catch (error: any) {

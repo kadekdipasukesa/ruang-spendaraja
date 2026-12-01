@@ -111,7 +111,7 @@ export const analyzeLJKWithGemini = async (imageFile, mode = 'lengkap') => {
     console.log(`⚡ [GEMINI SERVICE] Gambar siap (~${Math.round(imageBase64.length / 1024)} KB) dalam ${Date.now() - startTime}ms`);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000); // 45s timeout
+    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout
 
     const response = await fetch('/api/gemini/analyze-ljk', {
       method: 'POST',
@@ -139,7 +139,7 @@ export const analyzeLJKWithGemini = async (imageFile, mode = 'lengkap') => {
   } catch (error) {
     console.error("❌ [GEMINI SERVICE ERROR] Gagal mengekstraksi LJK:", error);
     if (error.name === 'AbortError') {
-      throw new Error('Proses analisis LJK melebihi batas waktu (45 detik). Silakan coba lagi dengan foto yang lebih terang/jelas.');
+      throw new Error('Proses analisis LJK melebihi batas waktu (60 detik). Silakan coba lagi dengan foto yang lebih terang/jelas.');
     }
     throw error;
   }

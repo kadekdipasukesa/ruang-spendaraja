@@ -1,6 +1,6 @@
 /* global process */
 import { GoogleGenAI } from '@google/genai';
-import { buildLjkPrompt, sanitizeLjkResult } from '../_ljkPrompt.js';
+import { buildLjkPrompt, sanitizeLjkResult, generateLjkWithFallback } from '../_ljkPrompt.js';
 
 export const config = {
   api: {
@@ -36,54 +36,14 @@ export default async function handler(req, res) {
     const ai = new GoogleGenAI({ apiKey });
     const promptText = buildLjkPrompt(mode);
 
-    const candidateModels = [
-      process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash',
-    ];
-
-    let responseText = null;
-    let lastErr = null;
-
-    for (const modelName of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: mimeType || 'image/jpeg',
-                    data: imageBase64,
-                  },
-                },
-                {
-                  text: promptText,
-                },
-              ],
-            },
-          ],
-          config: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        });
-
-        if (response?.text) {
-          responseText = response.text;
-          break;
-        }
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-
-    if (!responseText) {
-      throw new Error(lastErr?.message || 'Semua model Gemini Vision gagal merespons.');
-    }
+    const { responseText } = await generateLjkWithFallback({
+      ai,
+      imageBase64,
+      mimeType,
+      promptText,
+      customModel: process.env.GEMINI_VISION_MODEL,
+      logger: console,
+    });
 
     const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
     return res.status(200).json(parsed);
