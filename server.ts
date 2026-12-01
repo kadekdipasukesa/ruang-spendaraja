@@ -24,6 +24,7 @@ cloudinary.config({
 // Konfigurasi Supabase Server-Side untuk Memori & Chat Teman Belajar AI
 import { createClient } from "@supabase/supabase-js";
 import { findRelevantKnowledge } from "./src/data/aiKnowledgeBank.js";
+import { buildLjkPrompt, sanitizeLjkResult } from "./api/_ljkPrompt.js";
 const supabaseUrl = process.env.VITE_SUPABASE_URL || "https://qatnbjebroskmswrjvex.supabase.co";
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhdG5iamVicm9za21zd3JqdmV4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MDMyMDMsImV4cCI6MjA4NTA3OTIwM30.rRvcpptkY8kAvIwF8E2cQOLqR6AjJQtq8t2cqZRwQqM";
 const supabaseServer = createClient(supabaseUrl, supabaseAnonKey);
@@ -125,7 +126,7 @@ async function startServer() {
         });
       }
 
-      const { imageBase64, mimeType } = req.body;
+      const { imageBase64, mimeType, mode } = req.body;
       if (!imageBase64) {
         return res.status(400).json({
           error: "Gambar LJK tidak ditemukan dalam data request.",
@@ -133,60 +134,64 @@ async function startServer() {
       }
 
       const ai = new GoogleGenAI({ apiKey });
+      const promptText = buildLjkPrompt(mode);
 
-      const promptText = `
-        Analisis Lembar Jawaban Ujian (LJK) dari SMP Negeri 2 Singaraja ini.
-        Siswa menjawab pilihan ganda menggunakan tanda silang (X) atau coretan pena di dalam kolom huruf A, B, C, atau D.
-        
-        Tugasmu adalah mengekstrak data dari gambar dan wajib menghasilkan format JSON murni dengan struktur berikut:
-        {
-          "jawaban_pilihan_ganda": {
-            "1": "D",
-            "2": "A",
-            "3": "A",
-            ... sampai nomor "50"
-          },
-          "jawaban_essay": {
-            "1": "teks jawaban nomor 1",
-            "2": "teks jawaban nomor 2"
-          }
-        }
+      console.log(`=== 🔍 [SERVER] Memulai analisis LJK dengan Gemini (Ukuran payload: ~${Math.round(imageBase64.length / 1024)} KB) ===`);
+      const startTime = Date.now();
 
-        PERATURAN PEMBACAAN GAMBAR:
-        1. Teliti kolom nomor 1 sampai 50. Cari tahu di huruf mana tanda silang (X) atau coretan pena itu berada, lalu masukkan huruf kapital tersebut (A, B, C, atau D) sebagai value.
-        2. Jangan biarkan objek "jawaban_pilihan_ganda" kosong! Kamu harus membaca tanda coretan tangan tersebut secara kontekstual.
-        3. Transkripsikan bagian essay nomor 1 dan 2 sebisamu dari tulisan tangan di bawah kertas.
-      `;
+      const candidateModels = [
+        process.env.GEMINI_VISION_MODEL || "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash"
+      ];
 
-      const response = await ai.models.generateContent({
-        model: process.env.GEMINI_VISION_MODEL || "gemini-3.8-flash",
-        contents: [
-          {
-            role: "user",
-            parts: [
+      let responseText: string | null = null;
+      let lastErr: any = null;
+
+      for (const modelName of candidateModels) {
+        try {
+          console.log(`⏳ [SERVER] Mencoba model: ${modelName}...`);
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [
               {
-                inlineData: {
-                  mimeType: mimeType || "image/jpeg",
-                  data: imageBase64,
-                },
-              },
-              {
-                text: promptText,
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: mimeType || "image/jpeg",
+                      data: imageBase64,
+                    },
+                  },
+                  {
+                    text: promptText,
+                  },
+                ],
               },
             ],
-          },
-        ],
-        config: {
-          responseMimeType: "application/json",
-        },
-      });
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
+              thinkingConfig: { thinkingBudget: 0 }, // ⚡ Matikan internal thinking agar respons instan 4-5 detik!
+            },
+          });
 
-      const text = response.text;
-      if (!text) {
-        throw new Error("Tidak ada teks hasil dari model Gemini.");
+          if (response?.text) {
+            responseText = response.text;
+            console.log(`⚡ [SERVER] Ekstraksi sukses dengan ${modelName} dalam ${(Date.now() - startTime) / 1000}s`);
+            break;
+          }
+        } catch (err: any) {
+          console.warn(`⚠️ [SERVER] Model ${modelName} gagal: ${err.message}. Mencoba model cadangan...`);
+          lastErr = err;
+        }
       }
 
-      const parsed = JSON.parse(text);
+      if (!responseText) {
+        throw new Error(lastErr?.message || "Semua model Gemini Vision gagal merespons.");
+      }
+
+      const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
       res.json(parsed);
     } catch (error: any) {
       console.error("❌ [SERVER GEMINI ERROR]:", error);

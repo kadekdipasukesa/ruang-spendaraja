@@ -1,5 +1,6 @@
 /* global process */
 import { GoogleGenAI } from '@google/genai';
+import { buildLjkPrompt, sanitizeLjkResult } from '../_ljkPrompt.js';
 
 export const config = {
   api: {
@@ -25,7 +26,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const { imageBase64, mimeType } = req.body || {};
+    const { imageBase64, mimeType, mode } = req.body || {};
     if (!imageBase64) {
       return res.status(400).json({
         error: 'Gambar LJK tidak ditemukan dalam data request.',
@@ -33,60 +34,58 @@ export default async function handler(req, res) {
     }
 
     const ai = new GoogleGenAI({ apiKey });
+    const promptText = buildLjkPrompt(mode);
 
-    const promptText = `
-      Analisis Lembar Jawaban Ujian (LJK) dari SMP Negeri 2 Singaraja ini.
-      Siswa menjawab pilihan ganda menggunakan tanda silang (X) atau coretan pena di dalam kolom huruf A, B, C, atau D.
-      
-      Tugasmu adalah mengekstrak data dari gambar dan wajib menghasilkan format JSON murni dengan struktur berikut:
-      {
-        "jawaban_pilihan_ganda": {
-          "1": "D",
-          "2": "A",
-          "3": "A",
-          ... sampai nomor "50"
-        },
-        "jawaban_essay": {
-          "1": "teks jawaban nomor 1",
-          "2": "teks jawaban nomor 2"
-        }
-      }
+    const candidateModels = [
+      process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash',
+    ];
 
-      PERATURAN PEMBACAAN GAMBAR:
-      1. Teliti kolom nomor 1 sampai 50. Cari tahu di huruf mana tanda silang (X) atau coretan pena itu berada, lalu masukkan huruf kapital tersebut (A, B, C, atau D) sebagai value.
-      2. Jangan biarkan objek "jawaban_pilihan_ganda" kosong! Kamu harus membaca tanda coretan tangan tersebut secara kontekstual.
-      3. Transkripsikan bagian essay nomor 1 dan 2 sebisamu dari tulisan tangan di bawah kertas.
-    `;
+    let responseText = null;
+    let lastErr = null;
 
-    const response = await ai.models.generateContent({
-      model: process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    for (const modelName of candidateModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [
             {
-              inlineData: {
-                mimeType: mimeType || 'image/jpeg',
-                data: imageBase64,
-              },
-            },
-            {
-              text: promptText,
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: mimeType || 'image/jpeg',
+                    data: imageBase64,
+                  },
+                },
+                {
+                  text: promptText,
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
+          config: {
+            responseMimeType: 'application/json',
+            temperature: 0.1,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        });
 
-    const text = response.text;
-    if (!text) {
-      throw new Error('Tidak ada teks hasil dari model Gemini.');
+        if (response?.text) {
+          responseText = response.text;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
     }
 
-    const parsed = JSON.parse(text);
+    if (!responseText) {
+      throw new Error(lastErr?.message || 'Semua model Gemini Vision gagal merespons.');
+    }
+
+    const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
     return res.status(200).json(parsed);
   } catch (error) {
     console.error('Error analyzing LJK with Gemini on Vercel:', error);
