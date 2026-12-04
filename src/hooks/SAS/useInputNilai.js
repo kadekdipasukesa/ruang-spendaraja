@@ -41,6 +41,9 @@ export const useInputNilai = () => {
     const [koreksiTerdeteksi, setKoreksiTerdeteksi] = useState([]);
     const [catatanEssay, setCatatanEssay] = useState({ "1": "", "2": "", "3": "", "4": "", "5": "" });
     const [catatanGuru, setCatatanGuru] = useState("");
+    const [loadedRecordPhotos, setLoadedRecordPhotos] = useState(null);
+    const [isValidated, setIsValidated] = useState(false);
+    const [classQueue, setClassQueue] = useState([]); // Antrean validasi cepat 1 kelas [{ siswa, sasRecord, gradingStatus }]
     const [loading, setLoading] = useState(false);
 
     // Kunci Jawaban Aktif
@@ -80,22 +83,88 @@ export const useInputNilai = () => {
         setSuggestions([]);
     }, []);
 
+    // Memilih siswa dari tabel StatusPenilaianKelas beserta data/foto LJK-nya
+    const loadStudentForGrading = useCallback((siswa, sasRecord = null, queue = null) => {
+        setSelectedSiswa(siswa);
+        setSearchQuery(siswa.NAMA);
+        setSuggestions([]);
+
+        if (Array.isArray(queue)) {
+            setClassQueue(queue);
+        }
+
+        const initPG = {};
+        for (let i = 1; i <= 50; i++) {
+            initPG[i.toString()] = sasRecord?.jawaban_pilihan_ganda?.[i.toString()] || "";
+        }
+        setJawabanPG(initPG);
+
+        const kal = sasRecord?.parameter_kalibrasi || {};
+        const loadedCatatanGuru = sasRecord?.catatan_guru || kal.catatan_guru || "";
+        const rawCatatanEssay = sasRecord?.catatan_essay || kal.catatan_essay || {};
+        const mergedCatatanEssay = {
+            "1": rawCatatanEssay["1"] || "",
+            "2": rawCatatanEssay["2"] || "",
+            "3": rawCatatanEssay["3"] || "",
+            "4": rawCatatanEssay["4"] || "",
+            "5": rawCatatanEssay["5"] || ""
+        };
+        const hasAnyPerItemCatatan = Object.values(mergedCatatanEssay).some((v) => String(v || "").trim().length > 0);
+        if (!hasAnyPerItemCatatan && loadedCatatanGuru) {
+            const regexSoal = /\[Soal\s*([1-5])\]\s*([^\n]+)/gi;
+            let m;
+            while ((m = regexSoal.exec(loadedCatatanGuru)) !== null) {
+                const noSoal = m[1];
+                const cleanText = m[2].replace(/\s*\(Skor:\s*[\d.,]+\s*\/\s*[\d.,]+\)\s*$/i, '').trim();
+                if (cleanText) mergedCatatanEssay[noSoal] = cleanText;
+            }
+        }
+
+        setJawabanEssay(sasRecord?.jawaban_essay || { "1": "", "2": "", "3": "", "4": "", "5": "" });
+        setSkorEssay(sasRecord?.skor_essay || { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 });
+        setCatatanEssay(mergedCatatanEssay);
+        setCatatanGuru(loadedCatatanGuru);
+        setKoreksiTerdeteksi(kal.koreksiTerdeteksi || []);
+
+        const validasiFlag = Boolean(
+            sasRecord?.validasi_nilai === true ||
+            kal.validasi_nilai === true ||
+            sasRecord?.status_penilaian === 'sudah_dinilai' ||
+            kal.status_penilaian === 'sudah_dinilai'
+        );
+        setIsValidated(validasiFlag);
+
+        const depanUrl = sasRecord?.file_id_drive || kal.foto_depan_url || null;
+        const belakangUrl = kal.foto_belakang_url || null;
+        setLoadedRecordPhotos({
+            depanUrl,
+            belakangUrl,
+            kalibrasi: kal,
+            timestamp: Date.now()
+        });
+    }, []);
+
     // Dengarkan event pemilihan siswa dari tabel StatusPenilaianKelas
     useEffect(() => {
         const handleExternalSelect = (e) => {
-            if (e?.detail) {
-                selectSiswa(e.detail);
+            if (!e?.detail) return;
+            if (e.detail.siswa) {
+                loadStudentForGrading(e.detail.siswa, e.detail.sasRecord || null, e.detail.queue || null);
+            } else {
+                loadStudentForGrading(e.detail, null, null);
             }
         };
         window.addEventListener('sas-select-student', handleExternalSelect);
         return () => window.removeEventListener('sas-select-student', handleExternalSelect);
-    }, [selectSiswa]);
+    }, [loadStudentForGrading]);
 
     // Fungsi reset manual jika guru ingin membersihkan form dari awal
     const resetFormLjk = useCallback(() => {
         setSelectedSiswa(null);
         setSearchQuery('');
         setSuggestions([]);
+        setIsValidated(false);
+        setClassQueue([]);
 
         const initPG = {};
         for (let i = 1; i <= 50; i++) {
@@ -224,8 +293,11 @@ export const useInputNilai = () => {
         };
     }, [jawabanPG, kunciPG, skorEssay, bobotEssay, formulaMode]);
 
-    // Helper: Rangkum catatan guru beremotikon untuk seluruh butir esai
+    // Helper: Gunakan catatanGuru jika diisi manual/diedit, atau rangkum dari catatan per butir esai
     const getFormattedCatatanGuru = useCallback(() => {
+        const manual = (catatanGuru || '').trim();
+        if (manual) return manual;
+
         const lines = [];
         for (let i = 1; i <= 5; i++) {
             const noStr = i.toString();
@@ -236,8 +308,7 @@ export const useInputNilai = () => {
                 lines.push(`[Soal ${i}] ${komen.trim()} (Skor: ${skor}/${max})`);
             }
         }
-        if (lines.length > 0) return lines.join('\n');
-        return catatanGuru || '';
+        return lines.join('\n');
     }, [catatanEssay, skorEssay, bobotEssay, catatanGuru]);
 
     const hitungPG = () => hasilPG;
@@ -261,10 +332,10 @@ export const useInputNilai = () => {
         const bobotEssayVal = formulaMode === '85_15' ? 15 : formulaMode === '80_20' ? 20 : formulaMode === '75_25' ? 25 : 28.6;
 
         const bundleKalibrasi = {
-            width: gridDimensions.width || 89.8,
-            height: gridDimensions.height || 55.2,
-            top: gridDimensions.top || 18.4,
-            left: gridDimensions.left || 5.1,
+            width: gridDimensions.width ?? 89.8,
+            height: gridDimensions.height ?? 55.2,
+            top: gridDimensions.top ?? 18.4,
+            left: gridDimensions.left ?? 5.1,
             columnGap: columnGap,
             opacity: opacity,
             koreksiTerdeteksi: koreksiTerdeteksi,
@@ -276,7 +347,9 @@ export const useInputNilai = () => {
             bobot_essay_per_soal: bobotEssay,
             nilai_akhir: skorCalc.nilai,
             catatan_guru: formattedCatatan,
-            catatan_essay: catatanEssay
+            catatan_essay: catatanEssay,
+            validasi_nilai: true,
+            status_penilaian: 'sudah_dinilai'
         };
 
         // 1. Coba simpan dengan kolom terdedikasi (setelah migrasi dijalankan)
@@ -296,7 +369,9 @@ export const useInputNilai = () => {
             formula_mode: formulaMode,
             nilai_akhir: skorCalc.nilai,
             catatan_guru: formattedCatatan,
-            catatan_essay: catatanEssay
+            catatan_essay: catatanEssay,
+            validasi_nilai: true,
+            status_penilaian: 'sudah_dinilai'
         };
 
         let { error } = await supabase
@@ -314,19 +389,73 @@ export const useInputNilai = () => {
                 skor_essay: skorEssay,
                 total_benar_pg: skorCalc.benar,
                 total_skor_essay: totalSkorEssayCalc,
+                bobot_pg: bobotPGVal,
+                bobot_essay: bobotEssayVal,
+                bobot_essay_per_soal: bobotEssay,
+                formula_mode: formulaMode,
+                nilai_akhir: skorCalc.nilai,
+                catatan_guru: formattedCatatan,
+                catatan_essay: catatanEssay,
                 parameter_kalibrasi: bundleKalibrasi,
                 file_id_drive: fileIdDrive
             };
             const fallbackRes = await supabase
                 .from('sas_2026')
                 .upsert(payloadFallback, { onConflict: 'siswa_id, mata_pelajaran' });
-            error = fallbackRes.error;
+
+            // Fallback paling dasar jika kolom bobot/nilai_akhir juga belum ada
+            if (fallbackRes.error && fallbackRes.error.message && (fallbackRes.error.message.includes('schema cache') || fallbackRes.error.message.includes('column'))) {
+                const basicRes = await supabase
+                    .from('sas_2026')
+                    .upsert({
+                        siswa_id: selectedSiswa.id,
+                        mata_pelajaran: mapel,
+                        jawaban_pilihan_ganda: jawabanPG,
+                        jawaban_essay: jawabanEssay,
+                        skor_essay: skorEssay,
+                        total_benar_pg: skorCalc.benar,
+                        total_skor_essay: totalSkorEssayCalc,
+                        parameter_kalibrasi: bundleKalibrasi,
+                        file_id_drive: fileIdDrive
+                    }, { onConflict: 'siswa_id, mata_pelajaran' });
+                error = basicRes.error;
+            } else {
+                error = fallbackRes.error;
+            }
         }
 
         setLoading(false);
         if (error) return { success: false, message: error.message };
+
+        setIsValidated(true);
+        setClassQueue((prev) =>
+            prev.map((q) =>
+                q.siswa?.id === selectedSiswa.id
+                    ? {
+                        ...q,
+                        gradingStatus: 'sudah',
+                        sasRecord: {
+                            ...(q.sasRecord || {}),
+                            jawaban_pilihan_ganda: jawabanPG,
+                            jawaban_essay: jawabanEssay,
+                            skor_essay: skorEssay,
+                            total_benar_pg: skorCalc.benar,
+                            total_skor_essay: totalSkorEssayCalc,
+                            nilai_akhir: skorCalc.nilai,
+                            validasi_nilai: true,
+                            status_penilaian: 'sudah_dinilai',
+                            file_id_drive: fileIdDrive,
+                            parameter_kalibrasi: bundleKalibrasi,
+                            catatan_essay: catatanEssay,
+                            catatan_guru: formattedCatatan
+                        }
+                    }
+                    : q
+            )
+        );
+
         window.dispatchEvent(new CustomEvent('sas-nilai-updated'));
-        return { success: true, message: `Data SAS 2026 untuk ${selectedSiswa.NAMA} (Nilai: ${skorCalc.nilai}) berhasil disimpan!` };
+        return { success: true, message: `Data SAS 2026 untuk ${selectedSiswa.NAMA} (Nilai: ${skorCalc.nilai}) berhasil divalidasi & disimpan!` };
     };
 
     return {
@@ -337,6 +466,11 @@ export const useInputNilai = () => {
         catatanEssay, setCatatanEssay,
         catatanGuru, setCatatanGuru,
         getFormattedCatatanGuru,
+        loadedRecordPhotos,
+        isValidated,
+        classQueue,
+        setClassQueue,
+        loadStudentForGrading,
         koreksiTerdeteksi, setKoreksiTerdeteksi,
         selectSiswa, resetFormLjk, autoMatchSiswa, hitungPG, simpanKeSupabase, loading,
         kunciPG

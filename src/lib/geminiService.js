@@ -20,11 +20,26 @@ const directFileReaderBase64 = (file) => {
 };
 
 /**
- * Mengompresi file gambar di client-side menggunakan HTML5 Canvas
- * Mengurangi ukuran gambar 10-20MB menjadi ~350-500KB agar transfer kilat dan Gemini super cepat
+ * Resolusi sumber gambar (File, Blob, atau URL Cloudinary / Blob URL) menjadi Blob siap kompres.
+ */
+const resolveImageBlob = async (source) => {
+  if (!source) return null;
+  if (source instanceof Blob) return source;
+  if (typeof source === 'string') {
+    const resp = await fetch(source);
+    if (!resp.ok) throw new Error('Gagal memuat gambar LJK dari tautan Cloudinary.');
+    return await resp.blob();
+  }
+  return null;
+};
+
+/**
+ * Mengompresi file/URL gambar di client-side menggunakan HTML5 Canvas
+ * Mengurangi ukuran gambar 10-20MB menjadi ~250-450KB agar transfer kilat dan Gemini super cepat
  * Dilengkapi proteksi timeout 2.5 detik agar tidak pernah macet/hang
  */
-const compressImageForAI = async (file, maxDimension = 1600, quality = 0.85) => {
+const compressImageForAI = async (source, maxDimension = 1600, quality = 0.85) => {
+  const file = await resolveImageBlob(source);
   if (typeof window === 'undefined' || !file || !(file instanceof Blob)) {
     return directFileReaderBase64(file);
   }
@@ -102,13 +117,16 @@ const compressImageForAI = async (file, maxDimension = 1600, quality = 0.85) => 
   });
 };
 
-export const analyzeLJKWithGemini = async (imageFile, mode = 'lengkap') => {
-  console.log(`=== 🔍 [GEMINI SERVICE] Mengompresi & mengirim LJK (Mode: ${mode}) ke server /api/gemini/analyze-ljk ===`);
+export const analyzeLJKWithGemini = async (imageSource, mode = 'lengkap', essayAnswers = null, provider = 'free') => {
+  console.log(`=== 🔍 [GEMINI SERVICE] Memproses LJK (Provider: ${provider}, Mode: ${mode}) ke /api/gemini/analyze-ljk ===`);
 
   try {
     const startTime = Date.now();
-    const imageBase64 = await compressImageForAI(imageFile);
-    console.log(`⚡ [GEMINI SERVICE] Gambar siap (~${Math.round(imageBase64.length / 1024)} KB) dalam ${Date.now() - startTime}ms`);
+    let imageBase64 = null;
+    if (imageSource) {
+      imageBase64 = await compressImageForAI(imageSource);
+      console.log(`⚡ [GEMINI SERVICE] Gambar siap (~${Math.round(imageBase64.length / 1024)} KB) dalam ${Date.now() - startTime}ms`);
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout
@@ -123,6 +141,8 @@ export const analyzeLJKWithGemini = async (imageFile, mode = 'lengkap') => {
         imageBase64,
         mimeType: 'image/jpeg',
         mode,
+        essayAnswers,
+        provider,
       }),
     });
 
@@ -143,4 +163,23 @@ export const analyzeLJKWithGemini = async (imageFile, mode = 'lengkap') => {
     }
     throw error;
   }
+};
+
+/**
+ * Penilaian Esai On-Demand oleh AI:
+ * Jika transkrip teks esai sudah ada, menilai langsung dari teks (ultra cepat).
+ * Jika teks masih kosong, membaca & menilai langsung dari foto LJK.
+ */
+export const gradeEssayWithGemini = async ({ essayAnswers = null, imageSource = null, provider = 'free' }) => {
+  const hasText =
+    essayAnswers &&
+    Object.values(essayAnswers).some((v) => String(v || '').trim().length > 0);
+
+  if (hasText) {
+    return analyzeLJKWithGemini(null, 'esai_saja', essayAnswers, provider);
+  }
+  if (imageSource) {
+    return analyzeLJKWithGemini(imageSource, 'esai_saja', null, provider);
+  }
+  throw new Error('Silakan isi transkrip esai atau unggah foto LJK terlebih dahulu.');
 };

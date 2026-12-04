@@ -81,7 +81,112 @@ TUGAS KOMENTAR / CATATAN GURU (WAJIB EMOTIKON):
 Untuk setiap nomor esai (1 s.d. 5), berikan "catatan_essay" berupa 1 KALIMAT SINGKAT yang jujur, objektif, menjelaskan alasan mengapa nilai tersebut diberikan (sebutkan kekurangan jika kurang dari 10), dan WAJIB menyertakan emotikon yang sesuai (✨ untuk 9-10, 💡/👍 untuk 6-8, ⚠️ untuk 1-5, ❌ untuk 0).
 `;
 
-export function buildLjkPrompt(mode = 'lengkap') {
+export function buildLjkPrompt(mode = 'lengkap', essayAnswers = null) {
+  if (mode === 'pg_saja') {
+    return `
+Kamu adalah sistem Computer Vision Pemeriksa Lembar Jawaban Ujian (LJK) SMP Negeri 2 Singaraja.
+Tugasmu HANYA membaca Identitas dan 50 Jawaban Pilihan Ganda (A/B/C/D) pada foto LJK depan ini dengan presisi tinggi (ABAIKAN bagian esai).
+
+STRUKTUR FISIK LEMBAR JAWABAN (LJK):
+1. HEADER IDENTITAS (Bagian Atas): MATA PELAJARAN, KELAS, NAMA, NO. ABSEN.
+2. BAGIAN I. PILIHAN GANDA (50 Butir Soal dalam 3 Kolom):
+   - KOLOM 1: Nomor 1 s.d. 17 | KOLOM 2: Nomor 18 s.d. 34 | KOLOM 3: Nomor 35 s.d. 50.
+
+PEDOMAN DETEKSI TANDA & KOREKSI:
+1. Tanda silang (X) atau garis miring (/ atau \\) tunggal adalah jawaban SAH.
+2. Jika ada lebih dari satu huruf dicoret: huruf yang dicoret mendatar tebal (= / coretan pembatalan) dianggap DIBATALKAN, dan huruf bertanda silang/miring bersih dianggap JAWABAN SAH AKHIR.
+3. Jika dua huruf bertanda bersih tanpa pembatalan atau benar-benar kosong, isi "".
+
+FORMAT OUTPUT WAJIB JSON MURNI:
+{
+  "identitas": {
+    "mata_pelajaran": "string",
+    "kelas": "string",
+    "nama": "string",
+    "no_absen": "string"
+  },
+  "jawaban_pilihan_ganda": {
+    "1": "A/B/C/D",
+    ... sampai nomor "50"
+  },
+  "tabel_koordinat": {
+    "top": 18.4,
+    "left": 5.1,
+    "width": 89.8,
+    "height": 55.2
+  }
+}
+`;
+  }
+
+  if (mode === 'esai_saja') {
+    const hasProvidedText = essayAnswers && Object.values(essayAnswers).some((v) => String(v || '').trim().length > 0);
+    if (hasProvidedText) {
+      return `
+Kamu adalah Guru Pemeriksa Ujian Informatika Kelas 7 SMP Negeri 2 Singaraja.
+Berikut adalah transkrip jawaban ESAI (Nomor 1 s.d. 5) milik seorang siswa:
+${JSON.stringify(essayAnswers, null, 2)}
+
+TUGAS UTAMA:
+Nilai kelima jawaban esai siswa di atas secara objektif dan ketat (skala 0-10 per nomor) menggunakan rubrik resmi di bawah, lalu berikan "catatan_essay" 1 kalimat singkat alasan nilai beserta emotikon.
+
+${STRICT_ESSAY_RUBRIC}
+
+FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
+{
+  "jawaban_essay": ${JSON.stringify(essayAnswers)},
+  "rekomendasi_skor_essay": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0
+  },
+  "catatan_essay": {
+    "1": "<1 kalimat alasan penilaian + emotikon>",
+    "2": "<1 kalimat alasan penilaian + emotikon>",
+    "3": "<1 kalimat alasan penilaian + emotikon>",
+    "4": "<1 kalimat alasan penilaian + emotikon>",
+    "5": "<1 kalimat alasan penilaian + emotikon>"
+  },
+  "catatan_guru": "[Soal 1] ...\\n[Soal 2] ...\\n[Soal 3] ...\\n[Soal 4] ...\\n[Soal 5] ..."
+}
+`;
+    }
+
+    return `
+Kamu adalah sistem Computer Vision Pemeriksa Esai SMP Negeri 2 Singaraja.
+Tugasmu HANYA membaca bagian II. ESSAY (Nomor 1 s.d. 5) di bagian bawah foto LJK ini, menuliskan transkrip persisnya, serta memberikan skor (0-10) dan catatan guru 1 kalimat beremotikon (ABAIKAN tabel Pilihan Ganda).
+
+${STRICT_ESSAY_RUBRIC}
+
+FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
+{
+  "jawaban_essay": {
+    "1": "<transkrip persis tulisan tangan siswa no 1, atau '' jika kosong>",
+    "2": "<transkrip persis tulisan tangan siswa no 2, atau '' jika kosong>",
+    "3": "<transkrip persis tulisan tangan siswa no 3, atau '' jika kosong>",
+    "4": "<transkrip persis tulisan tangan siswa no 4, atau '' jika kosong>",
+    "5": "<transkrip persis tulisan tangan siswa no 5, atau '' jika kosong>"
+  },
+  "rekomendasi_skor_essay": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0
+  },
+  "catatan_essay": {
+    "1": "<1 kalimat singkat alasan nilai + emotikon>",
+    "2": "<1 kalimat singkat alasan nilai + emotikon>",
+    "3": "<1 kalimat singkat alasan nilai + emotikon>",
+    "4": "<1 kalimat singkat alasan nilai + emotikon>",
+    "5": "<1 kalimat singkat alasan nilai + emotikon>"
+  }
+}
+`;
+  }
+
   if (mode === 'esai_belakang') {
     return `
 Kamu adalah sistem Computer Vision Pemeriksa Lembar Jawaban Ujian SMP Negeri 2 Singaraja.
@@ -118,8 +223,7 @@ FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
     "3": "<1 kalimat alasan penilaian + emotikon, atau kosong jika tidak ada di gambar ini>",
     "4": "<1 kalimat alasan penilaian + emotikon, atau kosong jika tidak ada di gambar ini>",
     "5": "<1 kalimat alasan penilaian + emotikon, atau kosong jika tidak ada di gambar ini>"
-  },
-  "catatan_guru": "<ringkasan catatan nomor yang ditemukan>"
+  }
 }
 `;
   }
@@ -190,7 +294,6 @@ FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
     "4": "<1 kalimat singkat alasan nilai sesuai kelengkapan jawaban + emotikon>",
     "5": "<1 kalimat singkat alasan nilai sesuai kelengkapan jawaban + emotikon>"
   },
-  "catatan_guru": "[Soal 1] ...\\n[Soal 2] ...\\n[Soal 3] ...\\n[Soal 4] ...\\n[Soal 5] ...",
   "tabel_koordinat": {
     "top": 18.4,
     "left": 5.1,
@@ -205,11 +308,16 @@ FORMAT OUTPUT WAJIB JSON MURNI TANPA KATA PENGANTAR:
  * Validasi & sanitasi skor esai hasil AI agar konsisten dengan transkrip tulisan tangan
  * dan bebas dari bias nilai 10 untuk jawaban kosong atau parsial.
  */
-export function sanitizeLjkResult(rawParsed, mode = 'lengkap') {
+export function sanitizeLjkResult(rawParsed, mode = 'lengkap', inputEssayAnswers = null) {
   let parsed = Array.isArray(rawParsed) ? rawParsed[0] : rawParsed;
   if (!parsed || typeof parsed !== 'object') return parsed;
 
-  const jawabanEssay = parsed.jawaban_essay || {};
+  // Mode PG saja tidak mengevaluasi esai
+  if (mode === 'pg_saja') {
+    return parsed;
+  }
+
+  const jawabanEssay = parsed.jawaban_essay || inputEssayAnswers || {};
   const skorEssay = parsed.rekomendasi_skor_essay || {};
   const catatanEssay = parsed.catatan_essay || {};
   const isBelakang = mode === 'esai_belakang';
@@ -269,7 +377,7 @@ export function sanitizeLjkResult(rawParsed, mode = 'lengkap') {
   return parsed;
 }
 
-// Daftar model Vision Gemini yang terverifikasi aktif & cepat (diurutkan dari yang tercepat ~9s)
+// Daftar model Vision Gemini Free Tier yang terverifikasi aktif & cepat
 export const GEMINI_LJK_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.8-flash',
@@ -281,12 +389,35 @@ export const GEMINI_LJK_MODELS = [
   'gemini-flash-latest'
 ];
 
-// Cooldown sementara per model (429 -> 5 mnt, 503 -> 1 mnt, 404 -> 24 jam)
-const modelCooldownUntil = new Map();
+// Daftar model Vision Flash di RelayRouter (terverifikasi dari /v1beta/models, hemat saldo)
+export const RELAYROUTER_LJK_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.7-flash'
+];
+
+// Cooldown sementara per slot (provider:keyTag:model)
+const slotCooldownUntil = new Map();
+
+export function collectFreeGeminiKeys(env = {}) {
+  const rawList = [];
+  if (env.GEMINI_API_KEYS) {
+    rawList.push(...String(env.GEMINI_API_KEYS).split(','));
+  }
+  if (env.GEMINI_API_KEY) rawList.push(env.GEMINI_API_KEY);
+  for (let i = 1; i <= 6; i++) {
+    if (env[`GEMINI_API_KEY_${i}`]) rawList.push(env[`GEMINI_API_KEY_${i}`]);
+  }
+  return Array.from(
+    new Set(rawList.map((k) => String(k || '').trim()).filter((k) => k && !k.startsWith('#')))
+  );
+}
 
 function withTimeout(promise, ms, label) {
   return new Promise((resolve, reject) => {
-    const id = setTimeout(() => reject(new Error(`Timeout (${ms / 1000}s) pada model ${label}`)), ms);
+    const id = setTimeout(() => reject(new Error(`Timeout (${ms / 1000}s) pada ${label}`)), ms);
     promise.then(
       (val) => { clearTimeout(id); resolve(val); },
       (err) => { clearTimeout(id); reject(err); }
@@ -298,119 +429,250 @@ function isValidLjkJson(text) {
   try {
     const raw = JSON.parse(text);
     const obj = Array.isArray(raw) ? raw[0] : raw;
-    return Boolean(obj && typeof obj === 'object' && (obj.jawaban_pilihan_ganda || obj.jawaban_essay || obj.identitas));
+    return Boolean(
+      obj &&
+      typeof obj === 'object' &&
+      (obj.jawaban_pilihan_ganda || obj.jawaban_essay || obj.rekomendasi_skor_essay || obj.identitas)
+    );
   } catch {
     return false;
   }
 }
 
+async function callRelayRouterGenerateContent({ apiKey, baseUrl = 'https://api.relayrouter.ai/v1beta', modelName, contents, useThinkingConfig = true }) {
+  const cleanBase = String(baseUrl).replace(/\/+$/, '');
+  const url = `${cleanBase}/models/${encodeURIComponent(modelName)}:generateContent`;
+
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    temperature: 0.1,
+  };
+  if (useThinkingConfig) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 24000);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': apiKey,
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({ contents, generationConfig }),
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(JSON.stringify(data?.error || data || { code: resp.status }));
+    }
+
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!text) {
+      throw new Error('RelayRouter mengembalikan respons teks kosong.');
+    }
+    return { text };
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
 /**
- * Eksekusi pemindaian LJK dengan fallback multi-model aktif & penanganan kuota otomatis.
+ * Eksekusi pemindaian LJK mendukung:
+ * - provider: 'free' (rotasi Multi-Key Google Free Tier x Multi-Model)
+ * - provider: 'relayrouter' (langsung API RelayRouter berbayar On-Demand)
+ * - provider: 'hybrid' (coba seluruh Key Google Free Tier dulu, otomatis pindah ke RelayRouter jika habis)
  */
-export async function generateLjkWithFallback({ ai, imageBase64, mimeType, promptText, customModel, logger = console }) {
-  const candidates = Array.from(
-    new Set([customModel, ...GEMINI_LJK_MODELS].filter(Boolean))
-  );
+export async function generateLjkWithFallback({
+  GoogleGenAIClass,
+  ai, // opsional fallback kompatibel mundur jika dipanggil versi lama
+  env = {},
+  imageBase64 = null,
+  mimeType,
+  promptText,
+  customModel,
+  provider = 'free',
+  logger = console
+}) {
+  const parts = [];
+  if (imageBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: mimeType || 'image/jpeg',
+        data: imageBase64,
+      },
+    });
+  }
+  parts.push({ text: promptText });
+  const contents = [{ role: 'user', parts }];
+
+  // Bangun daftar antrean slot (provider + key + model)
+  const slots = [];
+  const freeKeys = collectFreeGeminiKeys(env);
+  const freeModels = Array.from(new Set([customModel, ...GEMINI_LJK_MODELS].filter(Boolean)));
+  const relayKey = String(env.RELAYROUTER_API_KEY || '').trim();
+  const relayBaseUrl = env.RELAYROUTER_BASE_URL || 'https://api.relayrouter.ai/v1beta';
+  const relayModels = Array.from(new Set([customModel, ...RELAYROUTER_LJK_MODELS].filter(Boolean)));
+
+  const pushFreeSlots = () => {
+    if (freeKeys.length > 0 && GoogleGenAIClass) {
+      // Urutkan per model tercepat dulu, merata ke seluruh akun Free Tier (misal M1:K1..K4, lalu M2:K1..K4)
+      for (const modelName of freeModels) {
+        freeKeys.forEach((key, idx) => {
+          slots.push({
+            slotId: `free:k${idx + 1}:${modelName}`,
+            provider: 'free',
+            keyLabel: `Gratis Akun #${idx + 1}`,
+            apiKey: key,
+            modelName,
+          });
+        });
+      }
+    } else if (ai) {
+      for (const modelName of freeModels) {
+        slots.push({
+          slotId: `free:default:${modelName}`,
+          provider: 'free',
+          keyLabel: 'Gratis Default',
+          aiInstance: ai,
+          modelName,
+        });
+      }
+    }
+  };
+
+  const pushRelaySlots = () => {
+    if (!relayKey) return;
+    for (const modelName of relayModels) {
+      slots.push({
+        slotId: `relayrouter:${modelName}`,
+        provider: 'relayrouter',
+        keyLabel: 'RelayRouter (Berbayar)',
+        apiKey: relayKey,
+        baseUrl: relayBaseUrl,
+        modelName,
+      });
+    }
+  };
+
+  if (provider === 'relayrouter') {
+    pushRelaySlots();
+    if (slots.length === 0) {
+      throw new Error('RELAYROUTER_API_KEY belum dikonfigurasi di .env!');
+    }
+  } else if (provider === 'hybrid') {
+    pushFreeSlots();
+    pushRelaySlots();
+  } else {
+    pushFreeSlots();
+  }
+
+  if (slots.length === 0) {
+    throw new Error('Tidak ada API Key Gemini atau RelayRouter yang aktif di server.');
+  }
 
   const now = Date.now();
-  const activeCandidates = candidates.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
-  const runOrder = activeCandidates.length > 0 ? activeCandidates : candidates;
+  const activeSlots = slots.filter((s) => (slotCooldownUntil.get(s.slotId) || 0) <= now);
+  const runOrder = activeSlots.length > 0 ? activeSlots : slots;
 
   let responseText = null;
   let usedModel = null;
+  let usedProvider = null;
+  let usedKeyLabel = null;
   const failures = [];
 
-  for (const modelName of runOrder) {
-    const contents = [
-      {
-        role: 'user',
-        parts: [
-          {
-            inlineData: {
-              mimeType: mimeType || 'image/jpeg',
-              data: imageBase64,
-            },
-          },
-          { text: promptText },
-        ],
-      },
-    ];
-
-    try {
-      logger.log(`⏳ [LJK] Mencoba model: ${modelName}...`);
-      const response = await withTimeout(
-        ai.models.generateContent({
-          model: modelName,
+  for (const slot of runOrder) {
+    const invokeSlot = async (useThinkingConfig = true) => {
+      if (slot.provider === 'relayrouter') {
+        return callRelayRouterGenerateContent({
+          apiKey: slot.apiKey,
+          baseUrl: slot.baseUrl,
+          modelName: slot.modelName,
           contents,
-          config: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
+          useThinkingConfig,
+        });
+      }
+      const client = slot.aiInstance || new GoogleGenAIClass({ apiKey: slot.apiKey });
+      const config = {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+      };
+      if (useThinkingConfig) {
+        config.thinkingConfig = { thinkingBudget: 0 };
+      }
+      return withTimeout(
+        client.models.generateContent({
+          model: slot.modelName,
+          contents,
+          config,
         }),
         22000,
-        modelName
+        `${slot.keyLabel}/${slot.modelName}`
       );
+    };
+
+    try {
+      logger.log(`⏳ [LJK] Mencoba ${slot.keyLabel} -> ${slot.modelName}...`);
+      const response = await invokeSlot(true);
 
       if (response?.text && isValidLjkJson(response.text)) {
         responseText = response.text;
-        usedModel = modelName;
+        usedModel = slot.modelName;
+        usedProvider = slot.provider;
+        usedKeyLabel = slot.keyLabel;
         break;
       } else if (response?.text) {
-        logger.warn(`⚠️ [LJK] Model ${modelName} menghasilkan JSON tidak standar, pindah ke cadangan...`);
-        failures.push({ model: modelName, message: 'Format JSON hasil ekstraksi tidak lengkap' });
+        logger.warn(`⚠️ [LJK] ${slot.keyLabel}/${slot.modelName} JSON tidak lengkap, pindah slot...`);
+        failures.push({ slot: slot.slotId, message: 'Format JSON hasil ekstraksi tidak lengkap' });
       }
     } catch (err) {
       const msg = String(err?.message || err || '');
 
-      // Jika model tidak mendukung thinkingConfig, coba ulang tanpa thinkingConfig
       if (msg.includes('thinking') || msg.includes('thinkingBudget')) {
         try {
-          const retryRes = await withTimeout(
-            ai.models.generateContent({
-              model: modelName,
-              contents,
-              config: {
-                responseMimeType: 'application/json',
-                temperature: 0.1,
-              },
-            }),
-            22000,
-            modelName
-          );
+          const retryRes = await invokeSlot(false);
           if (retryRes?.text && isValidLjkJson(retryRes.text)) {
             responseText = retryRes.text;
-            usedModel = modelName;
+            usedModel = slot.modelName;
+            usedProvider = slot.provider;
+            usedKeyLabel = slot.keyLabel;
             break;
           }
         } catch (retryErr) {
-          failures.push({ model: modelName, message: String(retryErr?.message || retryErr) });
+          failures.push({ slot: slot.slotId, message: String(retryErr?.message || retryErr) });
           continue;
         }
       }
 
-      // Cooldown cerdas agar scan berikutnya tidak buang waktu di model bermasalah
       if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Quota exceeded')) {
-        modelCooldownUntil.set(modelName, Date.now() + 5 * 60 * 1000);
+        slotCooldownUntil.set(slot.slotId, Date.now() + 5 * 60 * 1000);
       } else if (msg.includes('503') || msg.includes('UNAVAILABLE')) {
-        modelCooldownUntil.set(modelName, Date.now() + 60 * 1000);
+        slotCooldownUntil.set(slot.slotId, Date.now() + 60 * 1000);
       } else if (msg.includes('404') || msg.includes('NOT_FOUND')) {
-        modelCooldownUntil.set(modelName, Date.now() + 24 * 60 * 60 * 1000);
+        slotCooldownUntil.set(slot.slotId, Date.now() + 24 * 60 * 60 * 1000);
+      } else if (msg.includes('401') || msg.includes('403') || msg.includes('insufficient') || msg.includes('balance')) {
+        slotCooldownUntil.set(slot.slotId, Date.now() + 10 * 60 * 1000);
       }
 
-      logger.warn(`⚠️ [LJK] Model ${modelName} gagal: ${msg.slice(0, 140)}...`);
-      failures.push({ model: modelName, message: msg });
+      logger.warn(`⚠️ [LJK] ${slot.keyLabel}/${slot.modelName} gagal: ${msg.slice(0, 120)}...`);
+      failures.push({ slot: slot.slotId, message: msg });
     }
   }
 
   if (!responseText) {
     const allQuota = failures.length > 0 && failures.every((f) => f.message.includes('429') || f.message.includes('RESOURCE_EXHAUSTED'));
     if (allQuota) {
-      throw new Error('Kuota harian seluruh model Gemini API sedang habis (429). Silakan tunggu beberapa saat atau periksa API Key Gemini di .env.');
+      throw new Error(
+        provider === 'free'
+          ? 'Kuota seluruh 4 API Key Google Free Tier habis (429). Silakan ganti mode ke RelayRouter (Berbayar) atau coba lagi nanti.'
+          : 'Kuota semua API Key dan RelayRouter sedang habis (429).'
+      );
     }
     const firstNon404 = failures.find((f) => !f.message.includes('404') && !f.message.includes('NOT_FOUND'));
-    throw new Error(firstNon404?.message || failures[0]?.message || 'Semua model Gemini Vision gagal merespons.');
+    throw new Error(firstNon404?.message || failures[0]?.message || 'Semua model AI gagal merespons.');
   }
 
-  return { responseText, usedModel };
+  return { responseText, usedModel, usedProvider, usedKeyLabel };
 }

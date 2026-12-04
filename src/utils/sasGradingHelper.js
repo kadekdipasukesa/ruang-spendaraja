@@ -131,6 +131,82 @@ export function computeSasRecordSummary(record) {
     catatanEssay,
     catatanGuru,
     fotoDepan,
-    fotoBelakang
+    fotoBelakang,
+    gradingStatus: getSasRecordStatus(record)
+  };
+}
+
+/**
+ * Menentukan status penilaian 4-tahap:
+ * - 'sudah': Tervalidasi oleh guru (validasi_nilai = true atau data penilaian lama)
+ * - 'ai_terkoreksi': Sudah diperiksa Batch AI, menunggu validasi guru (validasi_nilai = false)
+ * - 'foto_tersimpan': Foto LJK sudah diunggah, belum dinilai AI maupun guru
+ * - 'belum': Belum ada foto maupun nilai
+ */
+export function getSasRecordStatus(record) {
+  if (!record) return 'belum';
+  const kalibrasi = record.parameter_kalibrasi || {};
+  const explicitStatus = record.status_penilaian || kalibrasi.status_penilaian;
+  const validasiVal = record.validasi_nilai !== undefined ? record.validasi_nilai : kalibrasi.validasi_nilai;
+
+  const hasPg = Object.values(record.jawaban_pilihan_ganda || {}).some(v => v && v !== '' && v !== 'Null');
+  const hasEssayScore = Number(record.total_skor_essay) > 0 || Object.values(record.skor_essay || {}).some(v => Number(v) > 0);
+  const hasAnswers = hasPg || hasEssayScore || Number(record.total_benar_pg) > 0;
+
+  if (validasiVal === true || explicitStatus === 'sudah_dinilai') return 'sudah';
+  if (explicitStatus === 'ai_terkoreksi' || (validasiVal === false && hasAnswers)) return 'ai_terkoreksi';
+  if (hasAnswers) return 'sudah'; // Backwards-compatible untuk penilaian lama
+
+  const hasPhoto = Boolean(record.file_id_drive || kalibrasi.foto_depan_url || kalibrasi.foto_belakang_url);
+  if (explicitStatus === 'foto_tersimpan' || hasPhoto) return 'foto_tersimpan';
+
+  return 'belum';
+}
+
+/**
+ * Menghitung benar PG, total skor esai, dan nilai akhir skala 100 dari peta jawaban mentah.
+ * Digunakan bersama oleh useInputNilai (form manual) dan BatchAiGraderModal (batch 1 kelas).
+ */
+export function computeRawSasScores(jawabanPG = {}, skorEssay = {}, bobotEssay = { '1': 10, '2': 10, '3': 10, '4': 10, '5': 10 }, formulaMode = '85_15') {
+  const totalSoal = Object.keys(KUNCI_PG_INFORMATIKA_2026).length || 50;
+  let benar = 0;
+  for (let i = 1; i <= totalSoal; i++) {
+    const noStr = String(i);
+    if (jawabanPG[noStr] && jawabanPG[noStr] === KUNCI_PG_INFORMATIKA_2026[noStr]) {
+      benar++;
+    }
+  }
+  const totalBobotEssay = Object.values(bobotEssay).reduce((a, b) => Number(a) + Number(b), 0) || 50;
+  const totalSkorEssay = Object.values(skorEssay).reduce((a, b) => Number(a) + Number(b), 0);
+
+  let nilaiAkhir = 0;
+  let bobotPG = 85;
+  let bobotEssayVal = 15;
+  if (formulaMode === '80_20') {
+    bobotPG = 80;
+    bobotEssayVal = 20;
+    nilaiAkhir = Math.round((benar / totalSoal) * 80 + (totalSkorEssay / totalBobotEssay) * 20);
+  } else if (formulaMode === '85_15') {
+    bobotPG = 85;
+    bobotEssayVal = 15;
+    nilaiAkhir = Math.round((benar / totalSoal) * 85 + (totalSkorEssay / totalBobotEssay) * 15);
+  } else if (formulaMode === '75_25') {
+    bobotPG = 75;
+    bobotEssayVal = 25;
+    nilaiAkhir = Math.round((benar / totalSoal) * 75 + (totalSkorEssay / totalBobotEssay) * 25);
+  } else {
+    bobotPG = 71.4;
+    bobotEssayVal = 28.6;
+    const totalMaks = totalSoal + totalBobotEssay;
+    nilaiAkhir = totalMaks > 0 ? Math.round(((benar + totalSkorEssay) / totalMaks) * 100) : 0;
+  }
+
+  return {
+    benar,
+    totalSkorEssay,
+    totalBobotEssay,
+    bobotPG,
+    bobotEssayVal,
+    nilaiAkhir: Math.min(100, Math.max(0, nilaiAkhir))
   };
 }

@@ -15,7 +15,7 @@ export default function InputNilaiPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pt-32 pb-20 px-4 font-sans">
+    <div className="min-h-screen bg-slate-50 pt-32 pb-36 px-4 font-sans">
       <div className="max-w-5xl mx-auto">
         <div className="mb-8">
           <Link to="/bee-2026" className="inline-flex items-center gap-2 text-slate-400 hover:text-amber-500 font-bold text-xs uppercase mb-3 transition-colors">

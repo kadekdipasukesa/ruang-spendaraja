@@ -19,33 +19,33 @@ export default async function handler(req, res) {
   }
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({
-        error: 'API Key Gemini (GEMINI_API_KEY) belum dikonfigurasi di environment server!',
-      });
-    }
+    const { imageBase64, mimeType, mode, essayAnswers, provider = 'free' } = req.body || {};
+    const hasEssayText =
+      mode === 'esai_saja' &&
+      essayAnswers &&
+      Object.values(essayAnswers).some((v) => String(v || '').trim().length > 0);
 
-    const { imageBase64, mimeType, mode } = req.body || {};
-    if (!imageBase64) {
+    if (!imageBase64 && !hasEssayText) {
       return res.status(400).json({
-        error: 'Gambar LJK tidak ditemukan dalam data request.',
+        error: 'Gambar LJK atau teks jawaban esai wajib disertakan dalam data request.',
       });
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-    const promptText = buildLjkPrompt(mode);
+    const promptText = buildLjkPrompt(mode, essayAnswers);
 
-    const { responseText } = await generateLjkWithFallback({
-      ai,
-      imageBase64,
+    const { responseText, usedModel, usedProvider, usedKeyLabel } = await generateLjkWithFallback({
+      GoogleGenAIClass: GoogleGenAI,
+      env: process.env,
+      imageBase64: imageBase64 || null,
       mimeType,
       promptText,
       customModel: process.env.GEMINI_VISION_MODEL,
+      provider,
       logger: console,
     });
 
-    const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
+    const parsed = sanitizeLjkResult(JSON.parse(responseText), mode, essayAnswers);
+    parsed._meta = { usedModel, usedProvider, usedKeyLabel };
     return res.status(200).json(parsed);
   } catch (error) {
     console.error('Error analyzing LJK with Gemini on Vercel:', error);

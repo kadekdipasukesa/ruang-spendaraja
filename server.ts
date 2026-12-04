@@ -25,6 +25,7 @@ cloudinary.config({
 import { createClient } from "@supabase/supabase-js";
 import { findRelevantKnowledge } from "./src/data/aiKnowledgeBank.js";
 import { buildLjkPrompt, sanitizeLjkResult, generateLjkWithFallback } from "./api/_ljkPrompt.js";
+import { uploadSasLjkToCloudinary } from "./api/_sasCloudinary.js";
 const supabaseUrl = process.env.VITE_SUPABASE_URL || "https://qatnbjebroskmswrjvex.supabase.co";
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhdG5iamVicm9za21zd3JqdmV4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MDMyMDMsImV4cCI6MjA4NTA3OTIwM30.rRvcpptkY8kAvIwF8E2cQOLqR6AjJQtq8t2cqZRwQqM";
 const supabaseServer = createClient(supabaseUrl, supabaseAnonKey);
@@ -116,40 +117,40 @@ async function startServer() {
     }
   });
 
-  // Server-side Gemini API endpoint untuk ekstraksi LJK
+  // Server-side Gemini / RelayRouter API endpoint untuk ekstraksi LJK
   app.post("/api/gemini/analyze-ljk", async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({
-          error: "API Key Gemini (GEMINI_API_KEY) belum dikonfigurasi di environment server!",
-        });
-      }
+      const { imageBase64, mimeType, mode, essayAnswers, provider = "free" } = req.body;
+      const hasEssayText =
+        mode === "esai_saja" &&
+        essayAnswers &&
+        Object.values(essayAnswers).some((v: any) => String(v || "").trim().length > 0);
 
-      const { imageBase64, mimeType, mode } = req.body;
-      if (!imageBase64) {
+      if (!imageBase64 && !hasEssayText) {
         return res.status(400).json({
-          error: "Gambar LJK tidak ditemukan dalam data request.",
+          error: "Gambar LJK atau teks jawaban esai wajib disertakan dalam data request.",
         });
       }
 
-      const ai = new GoogleGenAI({ apiKey });
-      const promptText = buildLjkPrompt(mode);
+      const promptText = buildLjkPrompt(mode, essayAnswers);
 
-      console.log(`=== 🔍 [SERVER] Memulai analisis LJK dengan Gemini (Ukuran payload: ~${Math.round(imageBase64.length / 1024)} KB) ===`);
+      console.log(`=== 🔍 [SERVER] Memulai analisis LJK (Provider: ${provider}, Mode: ${mode || 'lengkap'}, Payload: ~${imageBase64 ? Math.round(imageBase64.length / 1024) + ' KB' : 'teks saja'}) ===`);
       const startTime = Date.now();
 
-      const { responseText, usedModel } = await generateLjkWithFallback({
-        ai,
-        imageBase64,
+      const { responseText, usedModel, usedProvider, usedKeyLabel } = await generateLjkWithFallback({
+        GoogleGenAIClass: GoogleGenAI,
+        env: process.env,
+        imageBase64: imageBase64 || null,
         mimeType,
         promptText,
         customModel: process.env.GEMINI_VISION_MODEL,
+        provider,
         logger: console,
       });
 
-      console.log(`⚡ [SERVER] Ekstraksi sukses dengan ${usedModel} dalam ${(Date.now() - startTime) / 1000}s`);
-      const parsed = sanitizeLjkResult(JSON.parse(responseText), mode);
+      console.log(`⚡ [SERVER] Sukses via ${usedKeyLabel} (${usedModel}) dalam ${(Date.now() - startTime) / 1000}s`);
+      const parsed = sanitizeLjkResult(JSON.parse(responseText), mode, essayAnswers);
+      parsed._meta = { usedModel, usedProvider, usedKeyLabel };
       res.json(parsed);
     } catch (error: any) {
       console.error("❌ [SERVER GEMINI ERROR]:", error);
@@ -893,6 +894,37 @@ Buat pembaruan ringkasan dalam format JSON satu baris:
       return res.status(500).json({
         status: "error",
         error: "Gagal menghapus foto dari Cloudinary: " + (err.message || err.toString()),
+      });
+    }
+  });
+
+  // Server-side Signed Upload LJK SAS 2026 Terstruktur (sas_2026/kelas/7.X/ljk_depan_namasiswa.jpg)
+  app.post("/api/sas/upload-ljk", async (req, res) => {
+    try {
+      const { image, kelas, namaSiswa, sisi } = req.body || {};
+      if (!image || !namaSiswa) {
+        return res.status(400).json({
+          status: "error",
+          error: "Data gambar dan namaSiswa wajib disertakan.",
+        });
+      }
+
+      const result = await uploadSasLjkToCloudinary(cloudinary, {
+        image,
+        kelas: kelas || "umum",
+        namaSiswa,
+        sisi: sisi || "depan",
+      });
+
+      return res.json({
+        status: "success",
+        ...result,
+      });
+    } catch (err: any) {
+      console.error("Error uploading SAS LJK to Cloudinary:", err);
+      return res.status(500).json({
+        status: "error",
+        error: "Gagal mengunggah foto LJK ke Cloudinary: " + (err.message || err.toString()),
       });
     }
   });

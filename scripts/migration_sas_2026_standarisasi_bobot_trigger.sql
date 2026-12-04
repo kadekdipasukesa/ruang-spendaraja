@@ -15,6 +15,7 @@ ADD COLUMN IF NOT EXISTS formula_mode text DEFAULT '85_15',
 ADD COLUMN IF NOT EXISTS nilai_akhir numeric DEFAULT 0,
 ADD COLUMN IF NOT EXISTS catatan_guru text DEFAULT '',
 ADD COLUMN IF NOT EXISTS catatan_essay jsonb DEFAULT '{}'::jsonb,
+ADD COLUMN IF NOT EXISTS status_penilaian text DEFAULT 'belum',
 ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
 
 -- ------------------------------------------------------------------------------

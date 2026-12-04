@@ -150,6 +150,18 @@ export default function PreviewModal({
             </div>
           )}
 
+          {/* Catatan Guru Keseluruhan */}
+          {catatanGuru && catatanGuru.trim() && (
+            <div>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                Catatan Guru Keseluruhan
+              </p>
+              <div className="p-3 bg-amber-50/70 rounded-2xl text-xs border border-amber-200/80 text-slate-800 whitespace-pre-line font-medium">
+                {catatanGuru}
+              </div>
+            </div>
+          )}
+
           <div className="border-t border-slate-100 pt-3 text-center">
             <p className="text-[10px] text-slate-400 font-medium italic">
               Data nilai akan otomatis disimpan ke tabel Supabase <strong>sas_2026</strong> lengkap dengan kalibrasi LJK dan tautan Cloudinary.
