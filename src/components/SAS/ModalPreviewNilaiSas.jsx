@@ -2,13 +2,17 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  X, Award, CheckCircle2, XCircle, Image as ImageIcon,
-  ZoomIn, ExternalLink, FileText, Sparkles, Calendar
+  X, Award, CheckCircle2, Image as ImageIcon,
+  ZoomIn, ExternalLink, FileText, Sparkles, Calendar, Lock, Clock
 } from 'lucide-react';
 import { computeSasRecordSummary } from '../../utils/sasGradingHelper';
+import { usePgMapUnlockStatus } from '../../utils/sasReleaseLock';
+import { KKM_SAS_INFORMATIKA } from '../../hooks/PengumumanSas/usePengumumanData';
 
-export default function ModalPreviewNilaiSas({ siswa, sasRecord, onClose }) {
+export default function ModalPreviewNilaiSas({ siswa, sasRecord, onClose, bypassPgScheduleLock = false }) {
   const [zoomImg, setZoomImg] = useState(null);
+  const { isUnlocked: isPgTimeUnlocked, unlockLabel, remainingText } = usePgMapUnlockStatus();
+  const isPgMapVisible = bypassPgScheduleLock || isPgTimeUnlocked;
 
   useEffect(() => {
     const handleEsc = (e) => {
@@ -34,7 +38,7 @@ export default function ModalPreviewNilaiSas({ siswa, sasRecord, onClose }) {
       })
     : '-';
 
-  const isTuntas = summary.nilaiAkhir >= 75;
+  const isTuntas = summary.nilaiAkhir >= KKM_SAS_INFORMATIKA;
 
   return createPortal(
     <div
@@ -91,7 +95,7 @@ export default function ModalPreviewNilaiSas({ siswa, sasRecord, onClose }) {
               </span>
               <span className="text-4xl font-black block my-1">{summary.nilaiAkhir}</span>
               <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-white/20 backdrop-blur-xs">
-                {isTuntas ? '✅ Tuntas KKM 75' : '⚠️ Di Bawah KKM 75'}
+                {isTuntas ? `✅ Tuntas KKM ${KKM_SAS_INFORMATIKA}` : `⚠️ Di Bawah KKM ${KKM_SAS_INFORMATIKA}`}
               </span>
             </div>
 
@@ -199,48 +203,82 @@ export default function ModalPreviewNilaiSas({ siswa, sasRecord, onClose }) {
             </div>
           )}
 
-          {/* Peta Jawaban Pilihan Ganda 1-50 */}
+          {/* Peta Jawaban Pilihan Ganda 1-50 (Terkunci otomatis s.d. 8 Desember 2026 00:00 WITA kecuali mode guru) */}
           {Object.keys(summary.detailPG).length > 0 && (
             <div>
-              <div className="flex items-center justify-between mb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <CheckCircle2 size={15} className="text-emerald-500" />
+                  {isPgMapVisible ? (
+                    <CheckCircle2 size={15} className="text-emerald-500" />
+                  ) : (
+                    <Lock size={15} className="text-amber-600" />
+                  )}
                   Peta Jawaban Pilihan Ganda (50 Butir)
                 </h4>
-                <div className="flex items-center gap-3 text-[10px] font-bold">
-                  <span className="text-emerald-600">● {summary.benarPG} Benar</span>
-                  <span className="text-rose-600">● {summary.salahPG} Salah</span>
-                  {summary.kosongPG > 0 && (
-                    <span className="text-slate-400">● {summary.kosongPG} Kosong</span>
-                  )}
-                </div>
+                {isPgMapVisible ? (
+                  <div className="flex items-center gap-3 text-[10px] font-bold">
+                    <span className="text-emerald-600">● {summary.benarPG} Benar</span>
+                    <span className="text-rose-600">● {summary.salahPG} Salah</span>
+                    {summary.kosongPG > 0 && (
+                      <span className="text-slate-400">● {summary.kosongPG} Kosong</span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                    <Lock size={11} /> Terkunci Sementara
+                  </span>
+                )}
               </div>
-              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
-                {Array.from({ length: summary.totalSoalPG }, (_, i) => String(i + 1)).map((noStr) => {
-                  const d = summary.detailPG[noStr] || { status: 'kosong', jawaban: '-', kunci: '-' };
-                  const isRight = d.status === 'benar';
-                  const isWrong = d.status === 'salah';
-                  return (
-                    <div
-                      key={noStr}
-                      className={`p-1.5 rounded-xl border text-center text-[10px] font-bold ${
-                        isRight
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : isWrong
-                            ? 'bg-rose-50 border-rose-200 text-rose-800'
-                            : 'bg-slate-50 border-slate-200 text-slate-400'
-                      }`}
-                      title={`No. ${noStr} | Jawaban: ${d.jawaban || '-'} | Kunci: ${d.kunci}`}
-                    >
-                      <div className="text-[9px] opacity-60 leading-none mb-0.5">{noStr}</div>
-                      <div className="font-black leading-none">
-                        {d.jawaban || '-'}
-                        {isWrong && <span className="text-[8px] text-emerald-600 ml-0.5">({d.kunci})</span>}
+
+              {isPgMapVisible ? (
+                <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                  {Array.from({ length: summary.totalSoalPG }, (_, i) => String(i + 1)).map((noStr) => {
+                    const d = summary.detailPG[noStr] || { status: 'kosong', jawaban: '-', kunci: '-' };
+                    const isRight = d.status === 'benar';
+                    const isWrong = d.status === 'salah';
+                    return (
+                      <div
+                        key={noStr}
+                        className={`p-1.5 rounded-xl border text-center text-[10px] font-bold ${
+                          isRight
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : isWrong
+                              ? 'bg-rose-50 border-rose-200 text-rose-800'
+                              : 'bg-slate-50 border-slate-200 text-slate-400'
+                        }`}
+                        title={`No. ${noStr} | Jawaban: ${d.jawaban || '-'} | Kunci: ${d.kunci}`}
+                      >
+                        <div className="text-[9px] opacity-60 leading-none mb-0.5">{noStr}</div>
+                        <div className="font-black leading-none">
+                          {d.jawaban || '-'}
+                          {isWrong && <span className="text-[8px] text-emerald-600 ml-0.5">({d.kunci})</span>}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-2xl border-2 border-dashed border-amber-200 bg-gradient-to-br from-amber-50/90 via-white to-slate-50 p-5 text-center space-y-2.5">
+                  <div className="w-10 h-10 mx-auto rounded-xl bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center">
+                    <Lock size={18} />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <p className="text-xs font-black text-slate-900">
+                      Peta Jawaban Pilihan Ganda (50 Butir) Dikunci Sementara
+                    </p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Peta jawaban 50 butir Pilihan Ganda berikut kunci jawabannya disembunyikan sementara dan akan terbuka otomatis pada:
+                    </p>
+                  </div>
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-[11px] font-bold">
+                    <Clock size={12} />
+                    <span>{unlockLabel}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px] font-mono">
+                      {remainingText}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

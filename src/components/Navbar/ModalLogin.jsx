@@ -73,10 +73,10 @@ export default function ModalLogin({ isOpen, onClose, onLoginSuccess }) {
         if (!error) {
           const activatedUser = { ...selectedSiswa, password: newPassword, is_registered: true };
           saveUserSession(activatedUser, rememberMe);
-          alert('Selamat! Akun berhasil dibuat dan aktif.');
           if (onLoginSuccess) {
             onLoginSuccess(activatedUser);
           } else {
+            alert('Selamat! Akun berhasil dibuat dan aktif.');
             window.location.reload();
           }
         } else {

@@ -69,6 +69,8 @@ function AppContent() {
     '/ruang-belajar/tugas/ulangan-informatika',
     '/tugas/ulangan-informatika',
     '/ulangan',
+    '/remidi',
+    '/pengumuman-sas',
   ];
   const showNavbar = !hideNavbarPaths.includes(location.pathname.toLowerCase());
 

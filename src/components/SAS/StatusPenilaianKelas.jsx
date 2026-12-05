@@ -684,6 +684,7 @@ export default function StatusPenilaianKelas({ mapel = 'Informatika', onSelectSt
           siswa={previewTarget.siswa}
           sasRecord={previewTarget.sasRecord}
           onClose={() => setPreviewTarget(null)}
+          bypassPgScheduleLock={true}
         />
       )}
 
